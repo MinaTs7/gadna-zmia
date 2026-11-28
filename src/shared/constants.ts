@@ -34,6 +34,7 @@ export interface AbilityDefinition {
   shortLabel: string;
   color: string;
   duration: number;
+  /** Short description shown as a tooltip on the HUD pill */
   description: string;
 }
 

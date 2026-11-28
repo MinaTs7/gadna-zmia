@@ -219,8 +219,12 @@ export function updateBotSteering(bot: SnakeEntity, world: GameWorld, dt: number
     const distSq = dx * dx + dy * dy;
     if (distSq > searchRadiusSq) continue;
 
+    // Down-weight duplicates: if bot already has this ability with >3s left, treat orb as nearly worthless
+    const existing = bot.abilities[ability.type];
+    const duplicatePenalty = existing > 3 ? 0.05 : 1;
+
     const dist = Math.sqrt(distSq) + 25;
-    const score = (10 * profile.lootWeight) / dist;
+    const score = (10 * profile.lootWeight * duplicatePenalty) / dist;
     if (score > bestScore) {
       bestScore = score;
       bestFoodX = ability.x;
@@ -230,7 +234,8 @@ export function updateBotSteering(bot: SnakeEntity, world: GameWorld, dt: number
   }
 
   // 2. Full 360° danger radar (bots with active Shield or Aura Mode ignore normal body collision danger)
-  const hasBodyImmunity = bot.abilities.shield > 0 || bot.abilities.aura > 0;
+  const hasAura = bot.abilities.aura > 0;
+  const hasBodyImmunity = bot.abilities.shield > 0 || hasAura;
   const effectiveAttentiveness = bestIsLoot ? profile.lootAttentiveness : profile.attentiveness;
   if (!hasBodyImmunity && Math.random() <= effectiveAttentiveness) {
     const dangerRadius = profile.dangerBase + myRadius * profile.dangerRadiusMult;
@@ -293,17 +298,29 @@ export function updateBotSteering(bot: SnakeEntity, world: GameWorld, dt: number
   }
 
   // 3. Aggressive intercept: cut across a nearby rival's projected path
-  if (profile.huntRange > 0 && bot.mass > MIN_BOOST_MASS + 18) {
-    const huntRangeSq = profile.huntRange * profile.huntRange;
+  // While Aura Mode is active, ALL personalities hunt with a wide temporary huntRange
+  // and no minimum safe distance (contact = kill). While Shield is active, non-aggressive
+  // personalities also opportunistically intercept nearby heads.
+  const effectiveHuntRange = hasAura
+    ? 560
+    : bot.abilities.shield > 0
+      ? Math.max(profile.huntRange, 260)
+      : profile.huntRange;
+  const minHuntDistSq = hasAura ? 0 : 95 * 95;
+
+  if (effectiveHuntRange > 0 && bot.mass > MIN_BOOST_MASS + 18) {
+    const huntRangeSq = effectiveHuntRange * effectiveHuntRange;
     let target: SnakeEntity | null = null;
     let targetDistSq = huntRangeSq;
 
     for (const other of world.snakes.values()) {
       if (!other.alive || other.id === bot.id) continue;
+      // Don't target snakes that are immune to Aura
+      if (hasAura && (other.abilities.shield > 0 || other.abilities.aura > 0)) continue;
       const dx = other.x - bot.x;
       const dy = other.y - bot.y;
       const distSq = dx * dx + dy * dy;
-      if (distSq < targetDistSq && distSq > 95 * 95) {
+      if (distSq < targetDistSq && distSq > minHuntDistSq) {
         targetDistSq = distSq;
         target = other;
       }

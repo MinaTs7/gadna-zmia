@@ -239,6 +239,7 @@ function renderAbilityHud(abilities: ActiveAbilities | undefined): void {
 
     const header = document.createElement('div');
     header.className = 'ability-pill-header';
+    pill.title = def.description;
 
     const name = document.createElement('span');
     name.className = 'ability-pill-name';
