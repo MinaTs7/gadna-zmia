@@ -61,6 +61,16 @@ export interface DeathSummary {
   bestRank: number;
 }
 
+export interface KillFeedEntry {
+  /** Id/name of the snake that got the kill, or null for an arena-wall death */
+  killerId: string | null;
+  killerName: string | null;
+  victimId: string;
+  victimName: string;
+  /** Victim's displayed length at the moment of death */
+  victimLength: number;
+}
+
 // Client -> Server messages
 export type ClientMessage =
   | { type: 'join'; name: string; skinId: string }
@@ -87,4 +97,5 @@ export type ServerMessage =
       selfKills: number;
     }
   | { type: 'dead'; summary: DeathSummary }
+  | { type: 'killfeed'; entry: KillFeedEntry }
   | { type: 'pong'; t: number };
