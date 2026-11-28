@@ -1,4 +1,11 @@
 import {
+  ABILITY_DEFINITIONS,
+  ABILITY_MAGNET_PULL_SPEED,
+  ABILITY_MAGNET_RADIUS,
+  ABILITY_PICKUP_RADIUS,
+  ABILITY_RESPAWN_INTERVAL,
+  ABILITY_SPEED_BOOST_SPEED,
+  ABILITY_TYPES,
   BASE_SPEED,
   BOOST_DROP_INTERVAL,
   BOOST_MASS_LOSS_PER_SEC,
@@ -10,6 +17,7 @@ import {
   MAX_FOOD_COUNT,
   MIN_BOOST_MASS,
   SKINS,
+  TARGET_ABILITY_COUNT,
   TARGET_FOOD_COUNT,
   TARGET_SNAKE_COUNT,
   VIEWPORT_CULL_MARGIN,
@@ -21,6 +29,9 @@ import {
   massToLength,
 } from '../shared/constants.js';
 import type {
+  AbilitySnapshot,
+  AbilityType,
+  ActiveAbilities,
   DeathSummary,
   FoodSnapshot,
   LeaderboardEntry,
@@ -62,6 +73,8 @@ export interface SnakeEntity {
   botWanderAngle: number;
   botDecisionTimer: number;
   botBoostTimer: number;
+  /** Remaining duration (seconds) for each ability */
+  abilities: Record<AbilityType, number>;
 }
 
 export interface FoodEntity {
@@ -71,6 +84,13 @@ export interface FoodEntity {
   value: number;
   color: string;
   isLoot: boolean;
+}
+
+export interface AbilityEntity {
+  id: number;
+  type: AbilityType;
+  x: number;
+  y: number;
 }
 
 export interface DeathEvent {
@@ -96,17 +116,33 @@ function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
+function serializeActiveAbilities(abilities: Record<AbilityType, number>): ActiveAbilities | undefined {
+  let active: ActiveAbilities | undefined;
+  for (const type of ABILITY_TYPES) {
+    const remaining = abilities[type];
+    if (remaining > 0) {
+      if (!active) active = {};
+      active[type] = round1(remaining);
+    }
+  }
+  return active;
+}
+
 export class GameWorld {
   public tick = 0;
   public snakes = new Map<string, SnakeEntity>();
   public foods = new Map<number, FoodEntity>();
+  public abilities = new Map<number, AbilityEntity>();
   private nextFoodId = 1;
+  private nextAbilityId = 1;
+  private abilitySpawnTimer = 0;
   private nextBotId = 1;
   private leaderboard: LeaderboardEntry[] = [];
   private minimap: MinimapDot[] = [];
 
   constructor() {
     this.replenishFood();
+    this.replenishAbilities(0, true);
     this.maintainBotPopulation();
   }
 
@@ -173,6 +209,7 @@ export class GameWorld {
       botWanderAngle: angle,
       botDecisionTimer: 0,
       botBoostTimer: 0,
+      abilities: { magnet: 0, shield: 0, speed: 0, aura: 0 },
     };
 
     this.recomputeBounds(snake);
@@ -204,11 +241,18 @@ export class GameWorld {
       }
     }
 
-    // 2. Move all snakes & handle boost mass drain
+    // 2. Tick active abilities, move all snakes & handle boost mass drain
     for (const snake of this.snakes.values()) {
       if (!snake.alive) continue;
 
-      const canBoost = snake.wantsBoost && snake.mass > MIN_BOOST_MASS;
+      for (const type of ABILITY_TYPES) {
+        if (snake.abilities[type] > 0) {
+          snake.abilities[type] = Math.max(0, snake.abilities[type] - dt);
+        }
+      }
+
+      const hasSpeedBoost = snake.abilities.speed > 0;
+      const canBoost = !hasSpeedBoost && snake.wantsBoost && snake.mass > MIN_BOOST_MASS;
       snake.boosting = canBoost;
 
       const turnSpeed = getTurnSpeed(snake.mass);
@@ -220,7 +264,11 @@ export class GameWorld {
         snake.angle = normalizeAngle(snake.angle + Math.sign(diff) * maxStep);
       }
 
-      const speed = snake.boosting ? BOOST_SPEED : BASE_SPEED;
+      const speed = hasSpeedBoost
+        ? ABILITY_SPEED_BOOST_SPEED
+        : snake.boosting
+          ? BOOST_SPEED
+          : BASE_SPEED;
       snake.x += Math.cos(snake.angle) * speed * dt;
       snake.y += Math.sin(snake.angle) * speed * dt;
 
@@ -251,12 +299,15 @@ export class GameWorld {
       this.recomputeBounds(snake);
     }
 
-    // 3. Eat food (with subtle magnetic pull)
+    // 3. Eat food (with normal or Magnet-boosted pull) & collect ability orbs
     for (const snake of this.snakes.values()) {
       if (!snake.alive) continue;
       const radius = getSnakeRadius(snake.mass);
       const eatDistSq = (radius + 12) * (radius + 12);
-      const magnetDistSq = (radius + FOOD_MAGNET_RADIUS) * (radius + FOOD_MAGNET_RADIUS);
+      const hasMagnet = snake.abilities.magnet > 0;
+      const magnetRadius = hasMagnet ? ABILITY_MAGNET_RADIUS : FOOD_MAGNET_RADIUS;
+      const pullSpeed = hasMagnet ? ABILITY_MAGNET_PULL_SPEED : 280;
+      const magnetDistSq = (radius + magnetRadius) * (radius + magnetRadius);
 
       for (const food of this.foods.values()) {
         const dx = snake.x - food.x;
@@ -268,59 +319,72 @@ export class GameWorld {
           this.foods.delete(food.id);
         } else if (distSq <= magnetDistSq) {
           const dist = Math.sqrt(distSq) || 1;
-          const pull = 280 * dt;
+          const pull = pullSpeed * dt;
           food.x += (dx / dist) * pull;
           food.y += (dy / dist) * pull;
         }
       }
+
+      const abilityPickupSq = (radius + ABILITY_PICKUP_RADIUS) * (radius + ABILITY_PICKUP_RADIUS);
+      for (const ability of this.abilities.values()) {
+        const dx = snake.x - ability.x;
+        const dy = snake.y - ability.y;
+        if (dx * dx + dy * dy <= abilityPickupSq) {
+          snake.abilities[ability.type] = ABILITY_DEFINITIONS[ability.type].duration;
+          this.abilities.delete(ability.id);
+        }
+      }
     }
 
-    // 4. Collisions (arena wall + head vs other snakes' bodies)
+    // 4. Collisions (arena wall + head/body vs other snakes + Shield & Aura Mode)
     const pendingDeaths: Array<{ snake: SnakeEntity; killer: SnakeEntity | null; reason: string }> = [];
+    const markedDead = new Set<string>();
+    const queueDeath = (snake: SnakeEntity, killer: SnakeEntity | null, reason: string) => {
+      if (markedDead.has(snake.id)) return;
+      markedDead.add(snake.id);
+      pendingDeaths.push({ snake, killer, reason });
+    };
 
     for (const snake of this.snakes.values()) {
       if (!snake.alive) continue;
       const radius = getSnakeRadius(snake.mass);
 
-      // Arena boundary check
+      // Arena boundary check (always lethal, even with Shield or Aura Mode)
       const distFromCenter = Math.hypot(snake.x, snake.y);
       if (distFromCenter + radius > WORLD_RADIUS) {
-        pendingDeaths.push({ snake, killer: null, reason: 'Arena Wall' });
+        queueDeath(snake, null, 'Arena Wall');
         continue;
       }
 
-      // Head vs other snakes' segments
-      let hit = false;
-      for (const other of this.snakes.values()) {
-        if (!other.alive || other.id === snake.id) continue;
+      const hasShield = snake.abilities.shield > 0;
+      const hasAura = snake.abilities.aura > 0;
 
-        const otherRadius = getSnakeRadius(other.mass);
-        const pad = radius + otherRadius;
+      // Aura Mode: any contact with a non-shielded, non-aura snake eliminates them
+      if (hasAura) {
+        for (const other of this.snakes.values()) {
+          if (!other.alive || other.id === snake.id || markedDead.has(other.id)) continue;
+          if (other.abilities.shield > 0 || other.abilities.aura > 0) continue;
 
-        // Fast AABB reject
-        if (
-          snake.x + pad < other.minX ||
-          snake.x - pad > other.maxX ||
-          snake.y + pad < other.minY ||
-          snake.y - pad > other.maxY
-        ) {
-          continue;
-        }
-
-        const hitDist = (radius + otherRadius) * 0.78;
-        const hitDistSq = hitDist * hitDist;
-
-        for (let i = 0; i < other.segments.length; i++) {
-          const seg = other.segments[i];
-          const dx = snake.x - seg.x;
-          const dy = snake.y - seg.y;
-          if (dx * dx + dy * dy <= hitDistSq) {
-            pendingDeaths.push({ snake, killer: other, reason: other.name });
-            hit = true;
-            break;
+          const otherRadius = getSnakeRadius(other.mass);
+          if (this.snakesTouch(snake, radius, other, otherRadius)) {
+            queueDeath(other, snake, snake.name);
           }
         }
-        if (hit) break;
+        continue;
+      }
+
+      // Shield: survive bumping into other snakes
+      if (hasShield) {
+        continue;
+      }
+
+      // Standard head vs other snakes' segments
+      for (const other of this.snakes.values()) {
+        if (!other.alive || other.id === snake.id) continue;
+        if (this.headHitsBody(snake, radius, other)) {
+          queueDeath(snake, other, other.name);
+          break;
+        }
       }
     }
 
@@ -351,8 +415,9 @@ export class GameWorld {
       this.snakes.delete(snake.id);
     }
 
-    // 6. Replenish ambient food & bot population
+    // 6. Replenish ambient food, abilities & bot population
     this.replenishFood();
+    this.replenishAbilities(dt);
     this.maintainBotPopulation();
 
     // 7. Recompute leaderboard & minimap
@@ -401,6 +466,7 @@ export class GameWorld {
         points[i * 2 + 1] = round1(snake.segments[i].y);
       }
 
+      const activeAbilities = serializeActiveAbilities(snake.abilities);
       visibleSnakes.push({
         id: snake.id,
         name: snake.name,
@@ -410,6 +476,7 @@ export class GameWorld {
         mass: round1(snake.mass),
         boosting: snake.boosting,
         ...(snake.isBot ? { botPersonality: snake.botPersonality } : {}),
+        ...(activeAbilities ? { abilities: activeAbilities } : {}),
         points,
       });
     }
@@ -426,6 +493,19 @@ export class GameWorld {
         value: round1(food.value),
         color: food.color,
         isLoot: food.isLoot,
+      });
+    }
+
+    const visibleAbilities: AbilitySnapshot[] = [];
+    for (const ability of this.abilities.values()) {
+      if (ability.x < minX || ability.x > maxX || ability.y < minY || ability.y > maxY) {
+        continue;
+      }
+      visibleAbilities.push({
+        id: ability.id,
+        type: ability.type,
+        x: round1(ability.x),
+        y: round1(ability.y),
       });
     }
 
@@ -456,6 +536,7 @@ export class GameWorld {
       cameraY: round1(cameraY),
       snakes: visibleSnakes,
       foods: visibleFoods,
+      abilities: visibleAbilities,
       leaderboard: this.leaderboard,
       minimap,
       playerCount,
@@ -627,6 +708,106 @@ export class GameWorld {
         this.spawnSnake(botId, name, skin, true, startMass);
       }
     }
+  }
+
+  private headHitsBody(snake: SnakeEntity, radius: number, other: SnakeEntity): boolean {
+    const otherRadius = getSnakeRadius(other.mass);
+    const pad = radius + otherRadius;
+
+    if (
+      snake.x + pad < other.minX ||
+      snake.x - pad > other.maxX ||
+      snake.y + pad < other.minY ||
+      snake.y - pad > other.maxY
+    ) {
+      return false;
+    }
+
+    const hitDist = (radius + otherRadius) * 0.78;
+    const hitDistSq = hitDist * hitDist;
+
+    for (let i = 0; i < other.segments.length; i++) {
+      const seg = other.segments[i];
+      const dx = snake.x - seg.x;
+      const dy = snake.y - seg.y;
+      if (dx * dx + dy * dy <= hitDistSq) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private snakesTouch(
+    a: SnakeEntity,
+    aRadius: number,
+    b: SnakeEntity,
+    bRadius: number
+  ): boolean {
+    const touchDist = (aRadius + bRadius) * 0.85;
+    if (
+      a.maxX + touchDist < b.minX ||
+      a.minX - touchDist > b.maxX ||
+      a.maxY + touchDist < b.minY ||
+      a.minY - touchDist > b.maxY
+    ) {
+      return false;
+    }
+
+    const touchDistSq = touchDist * touchDist;
+    for (let i = 0; i < a.segments.length; i++) {
+      const segA = a.segments[i];
+      if (
+        segA.x + touchDist < b.minX ||
+        segA.x - touchDist > b.maxX ||
+        segA.y + touchDist < b.minY ||
+        segA.y - touchDist > b.maxY
+      ) {
+        continue;
+      }
+      for (let j = 0; j < b.segments.length; j++) {
+        const segB = b.segments[j];
+        const dx = segA.x - segB.x;
+        const dy = segA.y - segB.y;
+        if (dx * dx + dy * dy <= touchDistSq) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private replenishAbilities(dt: number, immediate = false): void {
+    if (immediate) {
+      while (this.abilities.size < TARGET_ABILITY_COUNT) {
+        this.spawnRandomAbility();
+      }
+      return;
+    }
+
+    if (this.abilities.size >= TARGET_ABILITY_COUNT) {
+      this.abilitySpawnTimer = 0;
+      return;
+    }
+
+    this.abilitySpawnTimer += dt;
+    while (this.abilities.size < TARGET_ABILITY_COUNT && this.abilitySpawnTimer >= ABILITY_RESPAWN_INTERVAL) {
+      this.abilitySpawnTimer -= ABILITY_RESPAWN_INTERVAL;
+      this.spawnRandomAbility();
+    }
+  }
+
+  private spawnRandomAbility(): void {
+    let pos = randomInCircle(WORLD_RADIUS - 160);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const candidate = randomInCircle(WORLD_RADIUS - 160);
+      if (this.isSafeSpawn(candidate.x, candidate.y, 120)) {
+        pos = candidate;
+        break;
+      }
+    }
+    const type = ABILITY_TYPES[Math.floor(Math.random() * ABILITY_TYPES.length)];
+    const id = this.nextAbilityId++;
+    this.abilities.set(id, { id, type, x: pos.x, y: pos.y });
   }
 
   private isSafeSpawn(x: number, y: number, clearance: number): boolean {

@@ -28,15 +28,21 @@ flowchart LR
   - `getSnakeRadius(mass)` scales segment radius smoothly up to `34 px`.
   - `getTurnSpeed(mass)` scales turn speed from `4.6 rad/s` down to `2.4 rad/s` for giant snakes.
   - Boosting requires `mass > MIN_BOOST_MASS` (`18`), drains `7.5 mass/s`, and drops trail pellets every `0.22 s`.
-- **Food Magnetism & Loot**:
+- **Food Magnetism, Abilities & Loot**:
   - Ambient food is replenished up to `TARGET_FOOD_COUNT` (`1400`), capped at `MAX_FOOD_COUNT` (`2600`).
-  - Pellets within `radius + FOOD_MAGNET_RADIUS` (`68 px`) are pulled toward the snake's head before being consumed.
+  - Pellets within `radius + FOOD_MAGNET_RADIUS` (`68 px`, or `240 px` with **Magnet**) are pulled toward the snake's head before being consumed.
+  - Up to `TARGET_ABILITY_COUNT` (`16`) random ability orbs spawn across the arena (`ABILITY_RESPAWN_INTERVAL = 2.0 s`):
+    - **Magnet** (`8.0 s`): expands food magnet radius to `240 px` and pull speed to `560 px/s`.
+    - **Shield** (`7.5 s`): prevents death when colliding with other snakes; arena wall remains lethal.
+    - **Speed Boost** (`5.5 s`): moves at `435 px/s` without draining mass.
+    - **Aura Mode** (`2.5 s`): any segment-to-segment touch eliminates non-shielded, non-aura snakes; arena wall remains lethal.
   - Dead snakes convert `65%` of their mass into glowing loot pellets along their body path using their skin colors.
 - **Collisions**:
   - Crossing your own body is **safe** (matching Slither.io).
-  - Hitting the circular arena wall (`hypot(x, y) + radius > WORLD_RADIUS`) or another snake's segments (`dist <= (r1 + r2) * 0.78`) is lethal and credits the other snake with a kill.
+  - Hitting the circular arena wall (`hypot(x, y) + radius > WORLD_RADIUS`) is always lethal (even with Shield or Aura Mode).
+  - Hitting another snake's segments (`dist <= (r1 + r2) * 0.78`) is lethal unless protected by **Shield** or **Aura Mode**; snakes in **Aura Mode** eliminate any non-shielded, non-aura snake on segment contact (`dist <= (r1 + r2) * 0.85`).
 - **Viewport Culling (20 Hz)**:
-  - `GameWorld.buildStateMessage` sends each client only the snakes (via AABB overlap) and food pellets inside their zoomed camera window plus `VIEWPORT_CULL_MARGIN` (`320 px`), with coordinates rounded to 1 decimal place.
+  - `GameWorld.buildStateMessage` sends each client only the snakes (via AABB overlap), food pellets, and ability orbs inside their zoomed camera window plus `VIEWPORT_CULL_MARGIN` (`320 px`), with coordinates rounded to 1 decimal place.
 
 ## Client Rendering & Networking (`src/client/`)
 

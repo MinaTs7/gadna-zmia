@@ -190,7 +190,7 @@ export function updateBotSteering(bot: SnakeEntity, world: GameWorld, dt: number
     return;
   }
 
-  // Pre-scan best food/loot so greedy bots can get tunnel-visioned by fresh death trails
+  // Pre-scan best food/loot & nearby abilities so bots opportunistically grab power-ups
   let bestScore = -1;
   let bestFoodX = 0;
   let bestFoodY = 0;
@@ -213,9 +213,26 @@ export function updateBotSteering(bot: SnakeEntity, world: GameWorld, dt: number
     }
   }
 
-  // 2. Full 360° danger radar
+  for (const ability of world.abilities.values()) {
+    const dx = ability.x - bot.x;
+    const dy = ability.y - bot.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq > searchRadiusSq) continue;
+
+    const dist = Math.sqrt(distSq) + 25;
+    const score = (10 * profile.lootWeight) / dist;
+    if (score > bestScore) {
+      bestScore = score;
+      bestFoodX = ability.x;
+      bestFoodY = ability.y;
+      bestIsLoot = true;
+    }
+  }
+
+  // 2. Full 360° danger radar (bots with active Shield or Aura Mode ignore normal body collision danger)
+  const hasBodyImmunity = bot.abilities.shield > 0 || bot.abilities.aura > 0;
   const effectiveAttentiveness = bestIsLoot ? profile.lootAttentiveness : profile.attentiveness;
-  if (Math.random() <= effectiveAttentiveness) {
+  if (!hasBodyImmunity && Math.random() <= effectiveAttentiveness) {
     const dangerRadius = profile.dangerBase + myRadius * profile.dangerRadiusMult;
     const dangerRadiusSq = dangerRadius * dangerRadius;
     let avoidX = 0;
@@ -225,25 +242,30 @@ export function updateBotSteering(bot: SnakeEntity, world: GameWorld, dt: number
     for (const other of world.snakes.values()) {
       if (!other.alive || other.id === bot.id) continue;
 
+      const otherHasAura = other.abilities.aura > 0;
+      const effectiveRadius = otherHasAura ? dangerRadius * 1.45 : dangerRadius;
+      const effectiveRadiusSq = effectiveRadius * effectiveRadius;
+
       if (
-        bot.x + dangerRadius < other.minX ||
-        bot.x - dangerRadius > other.maxX ||
-        bot.y + dangerRadius < other.minY ||
-        bot.y - dangerRadius > other.maxY
+        bot.x + effectiveRadius < other.minX ||
+        bot.x - effectiveRadius > other.maxX ||
+        bot.y + effectiveRadius < other.minY ||
+        bot.y - effectiveRadius > other.maxY
       ) {
         continue;
       }
 
       const step = other.segments.length > 40 ? 2 : 1;
+      const auraMult = otherHasAura ? 2.2 : 1;
       for (let i = 0; i < other.segments.length; i += step) {
         const seg = other.segments[i];
         const dx = bot.x - seg.x;
         const dy = bot.y - seg.y;
         const distSq = dx * dx + dy * dy;
 
-        if (distSq < dangerRadiusSq && distSq > 1) {
+        if (distSq < effectiveRadiusSq && distSq > 1) {
           const dist = Math.sqrt(distSq);
-          const weight = (dangerRadius - dist) / dangerRadius;
+          const weight = ((effectiveRadius - dist) / effectiveRadius) * auraMult;
           avoidX += (dx / dist) * weight * weight;
           avoidY += (dy / dist) * weight * weight;
           if (dist < closestDangerDist) {

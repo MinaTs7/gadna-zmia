@@ -6,6 +6,11 @@ A real-time multiplayer **Slither.io** clone built with **TypeScript**, **Vite**
 
 - **Real-time multiplayer** over WebSockets (`/ws`) with viewport-culled snapshots (20 Hz) and client-side interpolation at display refresh rate.
 - **Smooth Slither.io physics**: circular arena (`radius = 4800`), arc-length path-sampled snake bodies, dynamic camera zoom, food magnetism, boost mass drain with trail pellets, and safe self-crossing.
+- **Random arena abilities**: 4 power-ups (`Magnet`, `Shield`, `Speed Boost`, `Aura Mode`) spawn across the arena with visual effects and live HUD countdowns:
+  - **Magnet** (`8.0s`): greatly expands food pull radius (`240 px`) and pull speed.
+  - **Shield** (`7.5s`): protects you from dying when bumping into other snakes (arena boundary is still lethal).
+  - **Speed Boost** (`5.5s`): high-speed surge (`435 px/s`) with zero mass drain.
+  - **Aura Mode** (`2.5s`): eliminates any non-shielded snake you touch in any way (arena boundary is still lethal).
 - **5 AI bot personalities** (`stupid`, `passive`, `defensive`, `aggressive`, `greedy`) with a 360° proximity radar and color-coded nameplates.
 - **10 neon skins** selectable from an accessible native `<dialog>` lobby modal, plus a live Top 10 leaderboard, circular radar minimap, ping display, and game-over summary.
 
