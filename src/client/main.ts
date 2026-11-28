@@ -1,5 +1,5 @@
 import { ABILITY_DEFINITIONS, ABILITY_TYPES, SKINS, massToLength } from '../shared/constants.js';
-import type { ActiveAbilities, DeathSummary } from '../shared/protocol.js';
+import type { ActiveAbilities, DeathSummary, KillFeedEntry } from '../shared/protocol.js';
 import { NetworkClient } from './network.js';
 import { GameRenderer } from './renderer.js';
 
@@ -13,6 +13,7 @@ const abilityHud = document.getElementById('ability-hud') as HTMLDivElement;
 const hudOnline = document.getElementById('hud-online') as HTMLElement;
 const hudPing = document.getElementById('hud-ping') as HTMLElement;
 const leaderboardList = document.getElementById('leaderboard-list') as HTMLOListElement;
+const killFeedList = document.getElementById('kill-feed') as HTMLUListElement;
 
 const lobbyDialog = document.getElementById('lobby-dialog') as HTMLDialogElement;
 const lobbyForm = document.getElementById('lobby-form') as HTMLFormElement;
@@ -84,7 +85,54 @@ let pointerBoost = false;
 let keyBoost = false;
 let lastInputSentAt = 0;
 
+let myId: string | null = null;
+
 const renderer = new GameRenderer(canvas);
+
+// Kill feed: newest entry on top, capped and auto-expiring
+const KILL_FEED_MAX = 5;
+const KILL_FEED_TTL_MS = 6000;
+const KILL_FEED_FADE_MS = 400;
+
+function feedName(id: string | null, name: string): HTMLSpanElement {
+  const span = document.createElement('span');
+  span.className = id !== null && id === myId ? 'kf-name kf-you' : 'kf-name';
+  span.textContent = id !== null && id === myId ? 'You' : name;
+  return span;
+}
+
+function addKillFeedEntry(entry: KillFeedEntry): void {
+  const li = document.createElement('li');
+  li.className = 'kf-item';
+  if (myId !== null && entry.killerId === myId) li.classList.add('kf-self-kill');
+  else if (myId !== null && entry.victimId === myId) li.classList.add('kf-self-death');
+
+  const action = document.createElement('span');
+  action.className = 'kf-action';
+
+  if (entry.killerName !== null) {
+    action.textContent = 'eliminated';
+    li.append(feedName(entry.killerId, entry.killerName), action, feedName(entry.victimId, entry.victimName));
+  } else {
+    action.textContent = 'hit the wall';
+    li.append(feedName(entry.victimId, entry.victimName), action);
+  }
+
+  const length = document.createElement('span');
+  length.className = 'kf-length';
+  length.textContent = String(entry.victimLength);
+  li.append(length);
+
+  killFeedList.prepend(li);
+  while (killFeedList.children.length > KILL_FEED_MAX) {
+    killFeedList.lastElementChild?.remove();
+  }
+
+  window.setTimeout(() => {
+    li.classList.add('kf-fade');
+    window.setTimeout(() => li.remove(), KILL_FEED_FADE_MS);
+  }, KILL_FEED_TTL_MS);
+}
 
 function formatDuration(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -131,11 +179,15 @@ const network = new NetworkClient({
       }
     }
   },
-  onWelcome: (_id, worldRadius) => {
+  onWelcome: (id, worldRadius) => {
+    myId = id;
     renderer.setWorldRadius(worldRadius);
   },
   onDead: (summary) => {
     showGameOver(summary);
+  },
+  onKillFeed: (entry) => {
+    addKillFeedEntry(entry);
   },
   onPing: (ms) => {
     hudPing.textContent = `${ms} ms`;
