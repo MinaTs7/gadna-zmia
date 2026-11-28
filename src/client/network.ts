@@ -2,6 +2,7 @@ import { SNAPSHOT_RATE } from '../shared/constants.js';
 import type {
   ClientMessage,
   DeathSummary,
+  KillFeedEntry,
   ServerMessage,
   SnakeSnapshot,
 } from '../shared/protocol.js';
@@ -13,6 +14,7 @@ export interface NetworkCallbacks {
   onDisconnect: () => void;
   onWelcome: (id: string, worldRadius: number) => void;
   onDead: (summary: DeathSummary) => void;
+  onKillFeed: (entry: KillFeedEntry) => void;
   onPing: (ms: number) => void;
 }
 
@@ -61,6 +63,8 @@ export class NetworkClient {
         this.lastStateTime = performance.now();
       } else if (msg.type === 'dead') {
         this.callbacks.onDead(msg.summary);
+      } else if (msg.type === 'killfeed') {
+        this.callbacks.onKillFeed(msg.entry);
       } else if (msg.type === 'pong') {
         this.callbacks.onPing(Math.max(0, Math.round(performance.now() - msg.t)));
       }
