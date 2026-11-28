@@ -1,5 +1,12 @@
-import { INITIAL_MASS, SKINS, WORLD_RADIUS } from '../shared/constants.js';
-import type { BotPersonality, FoodSnapshot, MinimapDot, SnakeSnapshot } from '../shared/protocol.js';
+import { ABILITY_DEFINITIONS, INITIAL_MASS, SKINS, WORLD_RADIUS } from '../shared/constants.js';
+import type {
+  AbilitySnapshot,
+  AbilityType,
+  BotPersonality,
+  FoodSnapshot,
+  MinimapDot,
+  SnakeSnapshot,
+} from '../shared/protocol.js';
 import type { StateMessage } from './network.js';
 
 const SKIN_MAP = new Map(SKINS.map((s) => [s.id, s]));
@@ -86,8 +93,9 @@ export class GameRenderer {
     // 1. Hexagonal arena background
     this.drawArenaBackground();
 
-    // 2. Food pellets
+    // 2. Food pellets & random ability pickups
     this.drawFoods(state.foods, now);
+    this.drawAbilities(state.abilities, now);
 
     // 3. Snakes (draw self last so your head is always on top)
     for (const snake of state.snakes) {
@@ -201,6 +209,122 @@ export class GameRenderer {
     ctx.globalAlpha = 1;
   }
 
+  private drawAbilities(abilities: AbilitySnapshot[], now: number): void {
+    const ctx = this.ctx;
+    const t = now * 0.0035;
+
+    for (let i = 0; i < abilities.length; i++) {
+      const a = abilities[i];
+      const def = ABILITY_DEFINITIONS[a.type];
+      const pulse = 1 + Math.sin(t * 1.4 + a.id) * 0.1;
+      const baseR = 17 * pulse;
+
+      ctx.save();
+      ctx.translate(a.x, a.y);
+
+      // Outer radial glow
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 1.9, 0, Math.PI * 2);
+      ctx.fillStyle = def.color;
+      ctx.globalAlpha = 0.16;
+      ctx.fill();
+
+      // Rotating dashed energy ring
+      ctx.save();
+      ctx.rotate(t * 0.7 + a.id);
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 1.32, 0, Math.PI * 2);
+      ctx.setLineDash([7, 5]);
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = def.color;
+      ctx.globalAlpha = 0.85;
+      ctx.stroke();
+      ctx.restore();
+
+      // Core dark medallion with colored rim
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(10, 15, 28, 0.92)';
+      ctx.globalAlpha = 1;
+      ctx.fill();
+      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = def.color;
+      ctx.stroke();
+
+      // Vector icon inside medallion
+      this.drawAbilityIcon(a.type, def.color, baseR * 0.56);
+
+      // Floating short label
+      ctx.font = '700 9.5px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(5, 8, 16, 0.9)';
+      ctx.strokeText(def.shortLabel, 0, baseR + 6);
+      ctx.fillStyle = def.color;
+      ctx.fillText(def.shortLabel, 0, baseR + 6);
+
+      ctx.restore();
+    }
+  }
+
+  private drawAbilityIcon(type: AbilityType, color: string, s: number): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (type === 'magnet') {
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(0, -s * 0.1, s * 0.65, Math.PI, 0, false);
+      ctx.moveTo(-s * 0.65, -s * 0.1);
+      ctx.lineTo(-s * 0.65, s * 0.65);
+      ctx.moveTo(s * 0.65, -s * 0.1);
+      ctx.lineTo(s * 0.65, s * 0.65);
+      ctx.stroke();
+    } else if (type === 'shield') {
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.85);
+      ctx.lineTo(s * 0.72, -s * 0.48);
+      ctx.quadraticCurveTo(s * 0.68, s * 0.35, 0, s * 0.9);
+      ctx.quadraticCurveTo(-s * 0.68, s * 0.35, -s * 0.72, -s * 0.48);
+      ctx.closePath();
+      ctx.globalAlpha = 0.25;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.stroke();
+    } else if (type === 'speed') {
+      ctx.beginPath();
+      ctx.moveTo(s * 0.18, -s * 0.9);
+      ctx.lineTo(-s * 0.55, s * 0.08);
+      ctx.lineTo(0, s * 0.08);
+      ctx.lineTo(-s * 0.18, s * 0.9);
+      ctx.lineTo(s * 0.58, -s * 0.12);
+      ctx.lineTo(0.02 * s, -s * 0.12);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // Aura Mode: radiant starburst
+      const spikes = 8;
+      ctx.beginPath();
+      for (let i = 0; i < spikes * 2; i++) {
+        const r = i % 2 === 0 ? s * 0.92 : s * 0.38;
+        const a = (i * Math.PI) / spikes - Math.PI / 2;
+        const x = Math.cos(a) * r;
+        const y = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   private drawSnake(snake: SnakeSnapshot, now: number, isSelf: boolean): void {
     const ctx = this.ctx;
     const pts = snake.points;
@@ -210,18 +334,59 @@ export class GameRenderer {
     const skin = SKIN_MAP.get(snake.skinId) ?? SKINS[0];
     const colors = skin.colors;
     const radius = snake.radius;
+    const active = snake.abilities;
+    const auraTime = active?.aura ?? 0;
+    const shieldTime = active?.shield ?? 0;
+    const speedTime = active?.speed ?? 0;
+    const magnetTime = active?.magnet ?? 0;
 
-    // Boost aura along body
-    if (snake.boosting) {
-      const auraPulse = 1.45 + Math.sin(now * 0.02) * 0.18;
+    // Aura Mode lethal plasma halo along entire body
+    if (auraTime > 0) {
+      const blink = auraTime > 0.7 || Math.floor(now / 80) % 2 === 0;
+      if (blink) {
+        const auraPulse = 1.75 + Math.sin(now * 0.025) * 0.22;
+        ctx.save();
+        for (let i = segCount - 1; i >= 0; i--) {
+          const x = pts[i * 2];
+          const y = pts[i * 2 + 1];
+          ctx.beginPath();
+          ctx.arc(x, y, radius * auraPulse, 0, Math.PI * 2);
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 77, 109, 0.24)' : 'rgba(255, 179, 71, 0.2)';
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    // Shield protective energy shell along body
+    if (shieldTime > 0) {
+      const blink = shieldTime > 1.5 || Math.floor(now / 100) % 2 === 0;
+      if (blink) {
+        ctx.save();
+        ctx.globalAlpha = 0.22;
+        for (let i = segCount - 1; i >= 0; i -= 2) {
+          const x = pts[i * 2];
+          const y = pts[i * 2 + 1];
+          ctx.beginPath();
+          ctx.arc(x, y, radius * 1.48, 0, Math.PI * 2);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    // Boost or Speed Boost ability aura along body
+    if (snake.boosting || speedTime > 0) {
+      const auraPulse = (speedTime > 0 ? 1.65 : 1.45) + Math.sin(now * 0.02) * 0.18;
       ctx.save();
-      ctx.globalAlpha = 0.18;
+      ctx.globalAlpha = speedTime > 0 ? 0.24 : 0.18;
       for (let i = segCount - 1; i >= 0; i -= 2) {
         const x = pts[i * 2];
         const y = pts[i * 2 + 1];
         ctx.beginPath();
         ctx.arc(x, y, radius * auraPulse, 0, Math.PI * 2);
-        ctx.fillStyle = colors[i % colors.length];
+        ctx.fillStyle = speedTime > 0 ? '#facc15' : colors[i % colors.length];
         ctx.fill();
       }
       ctx.restore();
@@ -283,6 +448,40 @@ export class GameRenderer {
       ctx.arc(ex + cos * (eyeR * 0.28), ey + sin * (eyeR * 0.28), pupilR, 0, Math.PI * 2);
       ctx.fillStyle = '#0d1117';
       ctx.fill();
+    }
+
+    // Head-centered ability rings (Magnet, Shield, Aura)
+    if (magnetTime > 0) {
+      const wave = (now * 0.0025) % 1;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(headX, headY, radius * (1.8 + wave * 2.2), 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(199, 125, 255, ${(1 - wave) * 0.55})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (shieldTime > 0 && (shieldTime > 1.5 || Math.floor(now / 100) % 2 === 0)) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(headX, headY, radius * 1.75, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (auraTime > 0 && (auraTime > 0.7 || Math.floor(now / 80) % 2 === 0)) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(headX, headY, radius * (2.0 + Math.sin(now * 0.03) * 0.2), 0, Math.PI * 2);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(255, 77, 109, 0.9)';
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Nameplate

@@ -1,3 +1,5 @@
+import type { AbilityType } from './protocol.js';
+
 export const WORLD_RADIUS = 4800;
 
 export const SERVER_TICK_RATE = 30; // Simulation ticks per second
@@ -19,6 +21,55 @@ export const TARGET_SNAKE_COUNT = 22;
 
 export const FOOD_MAGNET_RADIUS = 68;
 export const VIEWPORT_CULL_MARGIN = 320;
+
+export const TARGET_ABILITY_COUNT = 16;
+export const ABILITY_RESPAWN_INTERVAL = 2.0; // seconds between ability spawns when below target
+export const ABILITY_PICKUP_RADIUS = 22;
+export const ABILITY_MAGNET_RADIUS = 240;
+export const ABILITY_MAGNET_PULL_SPEED = 560;
+export const ABILITY_SPEED_BOOST_SPEED = 435;
+
+export interface AbilityDefinition {
+  label: string;
+  shortLabel: string;
+  color: string;
+  duration: number;
+  /** Short description shown as a tooltip on the HUD pill */
+  description: string;
+}
+
+export const ABILITY_TYPES: AbilityType[] = ['magnet', 'shield', 'speed', 'aura'];
+
+export const ABILITY_DEFINITIONS: Record<AbilityType, AbilityDefinition> = {
+  magnet: {
+    label: 'Magnet',
+    shortLabel: 'MAGNET',
+    color: '#c77dff',
+    duration: 8.0,
+    description: 'Pulls nearby food from a wide radius',
+  },
+  shield: {
+    label: 'Shield',
+    shortLabel: 'SHIELD',
+    color: '#38bdf8',
+    duration: 7.5,
+    description: 'Survive bumping into other snakes (world border is still lethal)',
+  },
+  speed: {
+    label: 'Speed Boost',
+    shortLabel: 'SPEED',
+    color: '#facc15',
+    duration: 5.5,
+    description: 'High-speed surge without losing mass',
+  },
+  aura: {
+    label: 'Aura Mode',
+    shortLabel: 'AURA',
+    color: '#ff4d6d',
+    duration: 2.5,
+    description: 'Eliminate any snake you touch (world border is still lethal)',
+  },
+};
 
 export interface SkinDefinition {
   id: string;

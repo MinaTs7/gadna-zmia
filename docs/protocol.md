@@ -77,6 +77,7 @@ Broadcast at `SNAPSHOT_RATE` (`20 Hz`) with viewport-culled entities around the 
       "mass": 42.5,
       "boosting": false,
       "botPersonality": "aggressive",
+      "abilities": { "shield": 6.4 },
       "points": [120.4, -88.1, 113.2, -91.0]
     }
   ],
@@ -88,6 +89,14 @@ Broadcast at `SNAPSHOT_RATE` (`20 Hz`) with viewport-culled entities around the 
       "value": 2.4,
       "color": "#ff595e",
       "isLoot": true
+    }
+  ],
+  "abilities": [
+    {
+      "id": 12,
+      "type": "aura",
+      "x": 210.0,
+      "y": -40.5
     }
   ],
   "leaderboard": [
@@ -105,6 +114,8 @@ Broadcast at `SNAPSHOT_RATE` (`20 Hz`) with viewport-culled entities around the 
 
 - `snakes[].points`: Flattened `[x0, y0, x1, y1, ...]` coordinates starting from the head (`index 0`).
 - `snakes[].botPersonality`: Present only on bot snakes (`"stupid" | "passive" | "defensive" | "aggressive" | "greedy"`); omitted for human players.
+- `snakes[].abilities`: Optional map of active ability timers in seconds (`"magnet" | "shield" | "speed" | "aura"`), omitted when no abilities are active.
+- `abilities[]`: Visible arena ability pickups (`type`: `"magnet" | "shield" | "speed" | "aura"`).
 - `minimap[].x` / `y`: Normalized arena coordinates in `[-1, 1]`.
 
 ### `dead`

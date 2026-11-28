@@ -5,6 +5,17 @@ export interface Point {
 
 export type BotPersonality = 'stupid' | 'passive' | 'defensive' | 'aggressive' | 'greedy';
 
+export type AbilityType = 'magnet' | 'shield' | 'speed' | 'aura';
+
+export type ActiveAbilities = Partial<Record<AbilityType, number>>;
+
+export interface AbilitySnapshot {
+  id: number;
+  type: AbilityType;
+  x: number;
+  y: number;
+}
+
 export interface SnakeSnapshot {
   id: string;
   name: string;
@@ -14,6 +25,7 @@ export interface SnakeSnapshot {
   mass: number;
   boosting: boolean;
   botPersonality?: BotPersonality;
+  abilities?: ActiveAbilities;
   /** Flattened [x0, y0, x1, y1, ...] coordinates starting from head */
   points: number[];
 }
@@ -66,6 +78,7 @@ export type ServerMessage =
       cameraY: number;
       snakes: SnakeSnapshot[];
       foods: FoodSnapshot[];
+      abilities: AbilitySnapshot[];
       leaderboard: LeaderboardEntry[];
       minimap: MinimapDot[];
       playerCount: number;
