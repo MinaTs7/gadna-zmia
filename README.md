@@ -13,6 +13,7 @@ A real-time multiplayer **Slither.io** clone built with **TypeScript**, **Vite**
   - **Aura Mode** (`2.5s`): eliminates any non-shielded, non-aura snake you touch in any way (arena boundary is still lethal).
 - **5 AI bot personalities** (`stupid`, `passive`, `defensive`, `aggressive`, `greedy`) with a 360° proximity radar and color-coded nameplates.
 - **10 neon skins** selectable from an accessible native `<dialog>` lobby modal, plus a live Top 10 leaderboard, circular radar minimap, ping display, and game-over summary.
+- **Live kill feed** in the top-left corner announcing who eliminated whom (with the victim's length); your own kills glow cyan and your death glows red.
 
 ## Quick Start
 
