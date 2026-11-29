@@ -141,6 +141,14 @@ setInterval(() => {
       client.inGame = false;
       send(client.ws, { type: 'dead', summary: death.summary });
     }
+
+    // Broadcast notable eliminations to every connected client for the kill feed
+    if (death.feed) {
+      const feedMsg = JSON.stringify({ type: 'killfeed', entry: death.feed } satisfies ServerMessage);
+      for (const c of clients.values()) {
+        if (c.ws.readyState === WebSocket.OPEN) c.ws.send(feedMsg);
+      }
+    }
   }
 }, TICK_MS);
 
