@@ -134,6 +134,26 @@ Sent when the client's snake collides with the arena wall or another snake's bod
 }
 ```
 
+### `killfeed`
+Broadcast to **every** connected client whenever a snake is eliminated by another snake (including Aura Mode eliminations), or when a human player hits the arena wall (bot wall deaths are not announced, to keep the feed readable).
+
+```json
+{
+  "type": "killfeed",
+  "entry": {
+    "killerId": "bot_7",
+    "killerName": "NeonFang",
+    "victimId": "p_1",
+    "victimName": "PlayerOne",
+    "victimLength": 840
+  }
+}
+```
+
+- `killerId` / `killerName`: `null` when the victim hit the arena wall.
+- `victimLength`: The victim's displayed length (`massToLength(mass)`) at the moment of death.
+- Clients compare `killerId` / `victimId` against the `welcome` id to highlight their own kills and deaths.
+
 ### `pong`
 Echoes the client's `ping` timestamp `t`.
 
