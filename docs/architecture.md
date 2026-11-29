@@ -14,7 +14,7 @@ flowchart LR
     Bots["Bot AI (src/server/bot.ts)"]
 
     Client -- "join / input / ping" --> Server
-    Server -- "welcome / state (20 Hz) / dead / pong" --> Client
+    Server -- "welcome / state (20 Hz) / dead / killfeed / pong" --> Client
     Server <--> World
     World <--> Bots
 ```
@@ -52,6 +52,7 @@ flowchart LR
   - Dynamically zooms out as player mass increases (`targetZoom` down to `0.58`).
   - Renders food pellets with sinusoidal pulsing, snakes tail-to-head with glossy highlights and boost auras, directional eyes, personality-colored nameplates, pulsing red arena border, and a circular radar minimap.
 - **Modals & HUD (`index.html`, `src/client/main.ts`, `src/client/style.css`)**:
+  - The kill feed (`#kill-feed`) shows the 5 most recent `killfeed` events below the stat pills; each entry fades out after 6 s, and entries involving the local player are highlighted (cyan for your kills, red for your death).
   - Lobby and game-over overlays use native `<dialog>` elements opened via `showModal()` with `closedby="none"` and a `cancel` listener fallback so `Esc` cannot leave a player stranded without a snake.
 
 ## Key Invariants
