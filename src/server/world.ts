@@ -34,6 +34,7 @@ import type {
   ActiveAbilities,
   DeathSummary,
   FoodSnapshot,
+  KillFeedEntry,
   LeaderboardEntry,
   MinimapDot,
   Point,
@@ -98,6 +99,8 @@ export interface DeathEvent {
   summary: DeathSummary;
   x: number;
   y: number;
+  /** Kill feed entry, or null when the death is not worth announcing (a bot hitting the wall) */
+  feed: KillFeedEntry | null;
 }
 
 function normalizeAngle(a: number): number {
@@ -399,10 +402,23 @@ export class GameWorld {
 
       this.dropDeathLoot(snake);
 
+      // Announce every snake-vs-snake kill and human wall deaths; bot wall deaths would only spam the feed
+      const feed: KillFeedEntry | null =
+        killer || !snake.isBot
+          ? {
+              killerId: killer ? killer.id : null,
+              killerName: killer ? killer.name : null,
+              victimId: snake.id,
+              victimName: snake.name,
+              victimLength: massToLength(snake.mass),
+            }
+          : null;
+
       deaths.push({
         snakeId: snake.id,
         x: snake.x,
         y: snake.y,
+        feed,
         summary: {
           finalLength: massToLength(snake.mass),
           survivalSeconds: Math.max(1, Math.floor((Date.now() - snake.spawnTime) / 1000)),
